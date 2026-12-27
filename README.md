@@ -104,7 +104,7 @@ Each test uses its own temporary directory, so the portal's real data is never t
 | Build | Builds the image, tagged with the Jenkins build number |
 | Test with Docker | Runs the tests with `docker run` in a container from that image |
 | Test with Compose | Runs the same tests through the Compose `tests` service |
-| Push to Docker Hub | Pushes the image, tagged with the commit SHA |
+| Push to Docker Hub | Pushes the image, tagged with the commit SHA; skipped if the credential is not set up |
 | Deploy | Updates the portal with Compose, on the same `portal_data` volume |
 | Health Check | Waits until the container is healthy and `/health` answers; otherwise the build fails |
 

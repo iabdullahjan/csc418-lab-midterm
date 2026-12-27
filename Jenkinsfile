@@ -1,3 +1,15 @@
+// True when the Docker Hub credential exists in Jenkins. Without it the push stage is skipped.
+def hasDockerHubCredential() {
+    try {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials', usernameVariable: 'HUB_USER', passwordVariable: 'HUB_TOKEN')]) {
+            return true
+        }
+    } catch (org.jenkinsci.plugins.credentialsbinding.impl.CredentialNotFoundException e) {
+        echo 'No dockerhub-credentials in Jenkins, skipping the Docker Hub push'
+        return false
+    }
+}
+
 pipeline {
     agent any
 
@@ -38,6 +50,9 @@ pipeline {
         }
 
         stage('Push to Docker Hub') {
+            when {
+                expression { hasDockerHubCredential() }
+            }
             environment {
                 // Separate Docker config, so this login never touches the PC user's own login
                 HUB_CONFIG = "${env.WORKSPACE}\\.docker-hub"

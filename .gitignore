@@ -9,3 +9,4 @@ node_modules/
 junit.xml
 test-results/
 data/
+.docker-hub/

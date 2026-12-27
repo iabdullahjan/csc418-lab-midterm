@@ -1,105 +1,132 @@
-# Assignment Submission Portal with Automated Testing
+# Assignment Submission Portal: Containerised CI with Jenkins and Docker
 
-CSC418 DevOps Lab Midterm
+CSC418 DevOps Lab Final
 Mian Abdullah Jan (FA23-BSE-019)
 
-A simple web portal where students enter their name, registration number, assignment title and submission URL. Valid submissions are saved in `submissions.json` and shown in a table. Every push to GitHub runs the automated tests, and the test report is sent automatically to a receiver on the local PC, which saves it as `test-report.json`.
+Repository: https://github.com/iabdullahjan/csc418-lab-midterm
+
+A Node.js (Express) portal where students submit their name, registration number, assignment title and submission URL. Submissions are stored in one data directory on a Docker named volume. Every push to `main` starts a Jenkins pipeline that builds the image, tests it inside containers and deploys the portal.
 
 ## Project structure
 
 ```
-app.py                     Flask app (form, validation, saving, list)
-templates/index.html       Page for the app
-tests/test_portal.py       Automated tests (pytest)
-ci/make_report.py          Turns the pytest results into the JSON report
-receiver/receiver.py       Local HTTP receiver that saves test-report.json
-docs/index.html            Static demo for GitHub Pages (bonus)
-.github/workflows/ci.yml   CI pipeline (GitHub Actions)
-start-receiver.bat         Double-click to start the receiver
-start-runner.bat           Double-click to start the self-hosted runner
+server.js              Portal (form, validation, storage, /health)
+tests/portal.test.js   Three automated tests (Jest + Supertest)
+Dockerfile             Portal image
+.dockerignore          Files kept out of the image
+compose.yaml           portal service, tests service and named volume
+Jenkinsfile            CI/CD pipeline
 ```
 
-## Requirements
+`.github/`, `ci/`, `receiver/`, `docs/` and the `start-*.bat` files are left over from the midterm (Flask version). The lab final does not use them.
 
-- Python 3.10 or newer
-- Git
+## Configuration
 
-Install the packages:
+| Variable | Default in the image | Purpose |
+|---|---|---|
+| `PORT` | `3000` | Port the portal listens on (address `0.0.0.0`) |
+| `DATA_DIR` | `/data` | Directory that holds `submissions.json` |
 
-```
-python -m pip install -r requirements.txt
-```
+## Method 1: Dockerfile
 
-## Run the application
+Use one method at a time, because both use port 3000 and the container name `assignment-portal`.
 
-```
-python app.py
-```
-
-Then open http://127.0.0.1:5000 in a browser.
-
-## Run the tests
+Build the image:
 
 ```
-python -m pytest -v
+docker build -t assignment-portal:latest .
 ```
 
-The three test cases are:
+Start the portal, then open http://localhost:3000:
+
+```
+docker run -d --name assignment-portal -p 3000:3000 -v portal_data:/data assignment-portal:latest
+```
+
+Run the tests:
+
+```
+docker run --rm assignment-portal:latest npm test
+```
+
+Check persistence: save a submission, then remove the container and start a new one with the same volume. The submission is still listed.
+
+```
+docker rm -f assignment-portal
+docker run -d --name assignment-portal -p 3000:3000 -v portal_data:/data assignment-portal:latest
+```
+
+## Method 2: Docker Compose
+
+Build the image and start the portal:
+
+```
+docker compose up -d --build portal
+```
+
+Run the tests:
+
+```
+docker compose run --rm tests
+```
+
+Check persistence: save a submission, then run:
+
+```
+docker compose down
+docker compose up -d portal
+```
+
+`docker compose down` removes the container and network but keeps the volume, so submissions survive. `docker compose down -v` also deletes the `portal_data` volume and every saved submission.
+
+Inspect the volume:
+
+```
+docker volume ls
+docker volume inspect portal_data
+```
+
+## Tests
 
 | Test | Expected result |
 |---|---|
-| test_valid_submission_is_saved_and_listed | Complete details and a valid URL are saved and appear in the list |
-| test_missing_registration_number_is_rejected | Rejected with the message "Registration number is required" |
-| test_invalid_url_is_rejected_and_not_saved | Rejected with "Submission URL is not valid" and nothing is saved |
+| valid submission is saved and listed | Saved and shown in the list |
+| missing registration number is rejected | "Registration number is required", nothing saved |
+| invalid URL is rejected and not saved | "Submission URL is not valid", nothing saved |
 
-## Start the report receiver
+Each test uses its own temporary directory, so the portal's real data is never touched.
+
+## Jenkins pipeline
+
+| Stage | What it does |
+|---|---|
+| Check Docker | Clears old test reports, prints `docker version` and `docker compose version` |
+| Build | Builds the image, tagged with the Jenkins build number |
+| Test with Docker | Runs the tests with `docker run` in a container from that image |
+| Test with Compose | Runs the same tests through the Compose `tests` service |
+| Push to Docker Hub | Pushes the image, tagged with the commit SHA |
+| Deploy | Updates the portal with Compose, on the same `portal_data` volume |
+| Health Check | Waits until the container is healthy and `/health` answers; otherwise the build fails |
+
+If a test fails, the build fails and the push, Deploy and Health Check stages are skipped, so the running portal and its data stay unchanged. JUnit results are published and temporary test containers are removed after every run.
+
+### Jenkins setup
+
+1. Create a Pipeline job with **Pipeline script from SCM**, Git, this repository, branch `*/main` and script path `Jenkinsfile`.
+2. Enable **GitHub hook trigger for GITScm polling**.
+3. Add a **Username with password** credential with the ID `dockerhub-credentials`: the Docker Hub username, and an access token as the password.
+4. Start a tunnel to Jenkins and keep it running:
+
+   ```
+   ngrok http 8080
+   ```
+
+5. In the GitHub repository, add a webhook for push events with the URL `https://<ngrok-domain>/github-webhook/` and content type `application/json`.
+
+## Docker Hub image
+
+https://hub.docker.com/r/abdullahjan019/assignment-portal
 
 ```
-python receiver/receiver.py
+docker pull abdullahjan019/assignment-portal:<commit-sha>
 ```
-
-(or double-click `start-receiver.bat`)
-
-It listens on http://localhost:5050/report. When the pipeline sends a report, it saves it as `test-report.json` in the folder it was started from, and also keeps a copy of every run in `reports/report-<run id>.json`.
-
-## How the CI pipeline works
-
-The workflow `.github/workflows/ci.yml` runs on every push.
-
-1. The `test` job runs on a self-hosted runner installed on this PC (`C:\actions-runner`). A GitHub-hosted runner's localhost is the runner itself, so running the runner locally lets it reach the receiver on `localhost:5050`.
-2. It installs the packages and runs `pytest --junitxml=results.xml`. If any test fails, pytest exits with an error and the step and the run fail.
-3. `ci/make_report.py` reads `results.xml` and writes `test-report.json` with the repository, branch, commit SHA, run ID, timestamp, each test's result and failure message, the counts and the overall status.
-4. The report is sent to the local receiver with an HTTP POST. These steps use `if: always()`, so the report is delivered for both passing and failing runs.
-5. The report is also uploaded as a run artifact.
-
-### Setting up the self-hosted runner
-
-1. In the repository go to Settings > Actions > Runners > New self-hosted runner, choose Windows x64.
-2. Download and extract the runner into `C:\actions-runner` and run `config.cmd` with the URL and token GitHub shows. Answer N to "run as service".
-3. Start it with `C:\actions-runner\run.cmd` (or `start-runner.bat`). It must show "Listening for Jobs".
-
-### Demo order
-
-1. Start the receiver (`start-receiver.bat`).
-2. Start the runner (`start-runner.bat`).
-3. Push a commit and watch the Actions tab. `test-report.json` updates on its own.
-
-## Bonus: GitHub Pages deployment
-
-The `deploy` job runs only on pushes to `main` and has `needs: test`, so it only runs when all tests passed. When a test fails, the deploy job is skipped and the old site stays live. It publishes the static demo in `docs/`.
-
-Pages source must be set to "GitHub Actions" in Settings > Pages.
-
-Live demo: https://iabdullahjan.github.io/csc418-lab-midterm/
-
-## Bonus: Email report
-
-The last step of the `test` job emails the report (subject has the result and commit SHA, body is the JSON report, and the file is attached) after both passing and failing runs. Credentials are kept in GitHub secrets, not in the code.
-
-Set these in Settings > Secrets and variables > Actions:
-
-- Secret `MAIL_USERNAME`: the Gmail address that sends the mail
-- Secret `MAIL_PASSWORD`: a Gmail App Password for that account
-- Variable `REPORT_EMAIL`: the address that receives the report
-
-The email step is skipped while `REPORT_EMAIL` is not set.

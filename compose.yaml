@@ -1,7 +1,10 @@
+# Fixed project name, so Jenkins and this folder manage the same portal container
+name: assignment-portal-pipeline
+
 services:
   portal:
     build: .
-    image: assignment-portal:latest
+    image: assignment-portal:${IMAGE_TAG:-latest}
     container_name: assignment-portal
     ports:
       - "3000:3000"
@@ -12,14 +15,14 @@ services:
       - portal_data:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
       interval: 5s
       timeout: 3s
       retries: 5
 
   tests:
     build: .
-    image: assignment-portal:latest
+    image: assignment-portal:${IMAGE_TAG:-latest}
     command: npm test
     volumes:
       - ./test-results:/app/test-results

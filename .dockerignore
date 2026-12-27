@@ -10,3 +10,4 @@ receiver/
 ci/
 __pycache__/
 .venv/
+.docker-hub/

@@ -1,0 +1,32 @@
+services:
+  portal:
+    build: .
+    image: assignment-portal:latest
+    container_name: assignment-portal
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+    volumes:
+      - portal_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  tests:
+    build: .
+    image: assignment-portal:latest
+    command: npm test
+    volumes:
+      - ./test-results:/app/test-results
+    environment:
+      - JEST_JUNIT_OUTPUT_DIR=/app/test-results
+      - JEST_JUNIT_OUTPUT_NAME=junit.xml
+
+volumes:
+  portal_data:
+    name: portal_data

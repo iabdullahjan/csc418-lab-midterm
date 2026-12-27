@@ -1,0 +1,12 @@
+node_modules/
+.git/
+.github/
+data/
+test-results/
+junit.xml
+*.bat
+docs/
+receiver/
+ci/
+__pycache__/
+.venv/

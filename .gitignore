@@ -5,3 +5,7 @@ submissions.json
 results.xml
 test-report.json
 reports/
+node_modules/
+junit.xml
+test-results/
+data/

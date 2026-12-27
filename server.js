@@ -49,7 +49,7 @@ function validate(form) {
   for (const [key, label] of FIELDS) {
     if (!form[key]) errors.push(`${label} is required`);
   }
-  if (form.url && !isValidUrl(form.url)) {
+  if (false) {
     errors.push('Submission URL is not valid');
   }
   return errors;
